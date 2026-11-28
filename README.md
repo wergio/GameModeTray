@@ -35,6 +35,9 @@ mode is turned on within a few seconds.
 
 - Icon: grey = headphones not connected, green = game mode on,
   orange = game mode off or error.
+- Battery: when the headphones report their charge to Windows (the same value
+  shown in Bluetooth settings), the percentage appears in the tooltip and in
+  the menu. It is a single value, not one per earbud or for the case.
 - Menu (right click): headphones name and state, turn game mode on/off, check
   current status, enable automatically on connect, start with Windows, advanced
   device settings, exit. Double click = switch state.

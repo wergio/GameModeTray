@@ -19,6 +19,7 @@ sealed class TrayContext : ApplicationContext
     readonly NotifyIcon _tray = new();
     readonly ToolStripLabel _title = new();
     readonly ToolStripMenuItem _status = new() { Enabled = false };
+    readonly ToolStripMenuItem _battery = new() { Enabled = false, Visible = false };
     readonly ToolStripMenuItem _onItem;
     readonly ToolStripMenuItem _offItem;
     readonly ToolStripMenuItem _checkItem;
@@ -35,6 +36,7 @@ sealed class TrayContext : ApplicationContext
     readonly TypedEventHandler<BluetoothDevice, object> _connectionChanged;
 
     BluetoothDevice? _device;
+    BatteryWatcher? _batteryWatcher;
     GameModeDevice? _gameDevice;
     SettingsForm? _settingsForm;
     bool _initDone;
@@ -63,6 +65,7 @@ sealed class TrayContext : ApplicationContext
         _title.Font = new Font(menu.Font, FontStyle.Bold);
         menu.Items.Add(_title);
         menu.Items.Add(_status);
+        menu.Items.Add(_battery);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_onItem);
         menu.Items.Add(_offItem);
@@ -126,6 +129,8 @@ sealed class TrayContext : ApplicationContext
     {
         if (_device is not null) _device.ConnectionStatusChanged -= _connectionChanged;
         _device = null;
+        _batteryWatcher?.Dispose();
+        _batteryWatcher = null;
         _gameDevice = null;
         _initDone = false;
         _gameMode = null;
@@ -158,6 +163,7 @@ sealed class TrayContext : ApplicationContext
             Fail($"\"{profile.DeviceName}\" is not paired with this PC (or Bluetooth is off)");
             return;
         }
+        StartBatteryWatcher(_device.BluetoothAddress);
         try
         {
             _gameDevice = new GameModeDevice(profile, _device.BluetoothAddress, Log.Write);
@@ -173,6 +179,30 @@ sealed class TrayContext : ApplicationContext
         Log.Write($"Found {_device.Name} ({_device.BluetoothAddress:X12}), profile \"{profile.Name}\"");
         _device.ConnectionStatusChanged += _connectionChanged;
         OnConnectionChanged(applyIfConnected);
+    }
+
+    void StartBatteryWatcher(ulong address)
+    {
+        try
+        {
+            var watcher = new BatteryWatcher(address);
+            int? logged = null;
+            // Raised on a thread-pool thread: marshal back to the UI thread
+            watcher.Changed += () => _ui.Post(_ =>
+            {
+                if (watcher != _batteryWatcher) return;
+                int? level = watcher.Level;
+                if (level is not null && level != logged) Log.Write($"Battery {level}%");
+                logged = level;
+                UpdateTray();
+            }, null);
+            _batteryWatcher = watcher;
+        }
+        catch (Exception ex)
+        {
+            // The battery is only extra information: game mode works without it
+            Log.Write("Battery watcher: " + ex.Message);
+        }
     }
 
     void Fail(string error)
@@ -402,11 +432,18 @@ sealed class TrayContext : ApplicationContext
             { _gameMode: false } => ("Game mode OFF", _iconWarn),
             _ => ("Headphones connected", _iconIdle),
         };
+        // Windows keeps the last value after a disconnect: show it only while connected
+        int? battery = Connected ? _batteryWatcher?.Level : null;
         _title.Text = Title;
         _status.Text = text;
+        _battery.Text = $"Battery: {battery}%";
+        _battery.Visible = battery is not null;
         _tray.Icon = icon;
+        // The tooltip holds at most 127 characters: cut the status, not the battery
         string tip = $"{Title} - {text}";
-        _tray.Text = tip.Length > 127 ? tip[..127] : tip;
+        string suffix = battery is null ? "" : $"\nBattery {battery}%";
+        int max = 127 - suffix.Length;
+        _tray.Text = (tip.Length > max ? tip[..max] : tip) + suffix;
     }
 
     void Notify(string text, ToolTipIcon icon) => _tray.ShowBalloonTip(4000, Title, text, icon);
@@ -447,6 +484,7 @@ sealed class TrayContext : ApplicationContext
         // ExitThread alone would skip their FormClosing, and the wizard must put the phone back as it was
         foreach (var form in Application.OpenForms.Cast<Form>().Reverse().ToList()) form.Close();
         DetectWizardForm.WaitForCleanUp();
+        _batteryWatcher?.Dispose();
         _tray.Visible = false;
         _tray.Dispose();
         base.ExitThreadCore();
