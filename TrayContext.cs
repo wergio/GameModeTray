@@ -13,6 +13,8 @@ namespace GameModeTray;
 sealed class TrayContext : ApplicationContext
 {
     const int RetryDelayMs = 2000;
+    const int LowBatteryPercent = 20;
+    const int BlinkIntervalMs = 1000;
     const string AppName = "GameModeTray";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
@@ -28,6 +30,11 @@ sealed class TrayContext : ApplicationContext
     readonly Icon _iconIdle = MakeIcon(Color.FromArgb(128, 128, 128));
     readonly Icon _iconOn = MakeIcon(Color.FromArgb(46, 160, 67));
     readonly Icon _iconWarn = MakeIcon(Color.FromArgb(230, 126, 34));
+    readonly Icon _iconLowBattery = MakeIcon(Color.FromArgb(200, 35, 51));
+    // Low battery: the icon alternates slowly between its normal colour and red
+    readonly System.Windows.Forms.Timer _blink = new() { Interval = BlinkIntervalMs };
+    Icon? _stateIcon;
+    bool _blinkRed;
 
     readonly AppSettings _settings;
     readonly bool _firstRun;
@@ -87,6 +94,11 @@ sealed class TrayContext : ApplicationContext
         // Notifications about a missing or invalid profile lead to the settings
         _tray.BalloonTipClicked += (_, _) => { if (_gameDevice is null) OpenSettings(); };
         _tray.Visible = true;
+        _blink.Tick += (_, _) =>
+        {
+            _blinkRed = !_blinkRed;
+            _tray.Icon = _blinkRed ? _iconLowBattery : _stateIcon;
+        };
 
         Log.Write("Started");
         _ = StartAsync(openSettings);
@@ -438,7 +450,16 @@ sealed class TrayContext : ApplicationContext
         _status.Text = text;
         _battery.Text = $"Battery: {battery}%";
         _battery.Visible = battery is not null;
-        _tray.Icon = icon;
+        _stateIcon = icon;
+        bool lowBattery = battery <= LowBatteryPercent;
+        if (lowBattery && !_blink.Enabled) _blink.Start();
+        else if (!lowBattery && _blink.Enabled)
+        {
+            _blink.Stop();
+            _blinkRed = false;
+        }
+        // While blinking, leave the red phase alone: the next tick brings the new icon
+        if (!_blinkRed) _tray.Icon = icon;
         // The tooltip holds at most 127 characters: cut the status, not the battery
         string tip = $"{Title} - {text}";
         string suffix = battery is null ? "" : $"\nBattery {battery}%";
@@ -485,6 +506,7 @@ sealed class TrayContext : ApplicationContext
         foreach (var form in Application.OpenForms.Cast<Form>().Reverse().ToList()) form.Close();
         DetectWizardForm.WaitForCleanUp();
         _batteryWatcher?.Dispose();
+        _blink.Dispose();
         _tray.Visible = false;
         _tray.Dispose();
         base.ExitThreadCore();
