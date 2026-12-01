@@ -1,0 +1,13 @@
+{
+  "name": "ROSE OpenFeel MK2",
+  "deviceName": "ROSE OpenFeel MK2",
+  "transport": "rfcomm",
+  "channel": 6,
+  "onCommand": "FF 06 02 0E 01 16 AA",
+  "offCommand": "FF 05 02 0E 00 14 AA",
+  "stateQuery": "FF 00 02 FA 0E 09 AA",
+  "stateOnReply": "DD ?? 02 0E 01 ?? AA",
+  "stateOffReply": "DD ?? 02 0E 00 ?? AA",
+  "connectDelayMs": 3000,
+  "attempts": 3
+}
